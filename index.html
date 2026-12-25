@@ -28,11 +28,11 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
     <!-- i18n -->
-    <script src="translations.js?v=32"></script>
+    <script src="translations.js?v=34"></script>
     <script src="i18n.js?v=26"></script>
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=31">
+    <link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
     <!-- Login Overlay -->
@@ -112,6 +112,10 @@
             <a href="#" class="nav-item" data-view="spese-dettaglio-view" id="nav-spese-dettaglio">
                 <i class="ph ph-tree-structure"></i>
                 <span data-i18n="nav.speseDettaglio">Analisi Spese</span>
+            </a>
+            <a href="#" class="nav-item" data-view="comparatore-costi-view" id="nav-comparatore-costi">
+                <i class="ph ph-arrows-left-right"></i>
+                <span data-i18n="nav.comparatoreCosti">Comparatore Costi</span>
             </a>
             <a href="#" class="nav-item" data-view="comparatore-ricavi-costi-view" id="nav-comparatore-ricavi-costi">
                 <i class="ph ph-scales"></i>
@@ -399,7 +403,7 @@
 
         <!-- View: Comparatore -->
         <div id="comparator-view" class="view-section">
-            <div class="comparator-header" style="display: flex; justify-content: flex-start; align-items: center; margin: 0 0 1.5rem 0; background: white; padding: 1rem 2rem; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); flex-wrap: wrap; gap: 2rem; max-width: 700px; position: relative; z-index: 10;">
+            <div class="comparator-header" style="display: flex; justify-content: space-between; align-items: center; margin: 0 0 1.5rem 0; background: white; padding: 1rem 2rem; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); flex-wrap: wrap; gap: 1.5rem; max-width: 100%; width: 100%; position: relative; z-index: 10;">
                 <h3 style="margin:0;"><i class="ph ph-scales" style="color: var(--accent-blue); margin-right: 8px;"></i> <span data-i18n="comparator.title">Comparatore Annuale</span></h3>
                 <div class="comparator-selectors" style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap;">
                     <div class="select-group" style="display: flex; align-items: center; gap: 0.5rem;">
@@ -411,6 +415,21 @@
                         <select id="comp-year2" class="form-control" style="width: 130px; padding: 0.6rem; border-radius: 8px; border: 2px solid #cbd5e1; font-size: 1.2rem; font-weight: bold; color: #0f172a; cursor: pointer;"></select>
                     </div>
                 </div>
+                <div class="comparator-area-filters" id="comp-area-filters" role="group" aria-label="Area Ricavi">
+                    <span class="comparator-area-label" data-i18n="comparator.areaLabel">Area:</span>
+                    <button type="button" class="comp-area-pill active" data-area="total" onclick="setComparatorArea('total')">
+                        <i class="ph ph-squares-four"></i> <span data-i18n="comparator.areaTotal">Totale</span>
+                    </button>
+                    <button type="button" class="comp-area-pill" data-area="diarias" onclick="setComparatorArea('diarias')">
+                        <i class="ph ph-bed"></i> <span data-i18n="comparator.areaDiarias">Diarie</span>
+                    </button>
+                    <button type="button" class="comp-area-pill" data-area="ab" onclick="setComparatorArea('ab')">
+                        <i class="ph ph-fork-knife"></i> <span data-i18n="comparator.areaAB">A&amp;B</span>
+                    </button>
+                    <button type="button" class="comp-area-pill" data-area="spa" onclick="setComparatorArea('spa')">
+                        <i class="ph ph-sparkle"></i> <span data-i18n="comparator.areaSpa">SPA</span>
+                    </button>
+                </div>
             </div>
             
             <div class="comparator-grid responsive-comparator-grid">
@@ -418,6 +437,7 @@
                 <div class="comparator-tables" style="display: flex; flex-direction: column; gap: 1.5rem; width: 100%;">
                     <!-- Tabella Mesi -->
                     <div class="table-card layout-widget" id="widget-comparator-table-mesi" style="padding:0; display: flex; flex-direction: column; width: 100%; max-width: 100%; min-width: 0;">
+                        <div id="comp-table-area-banner" class="comp-table-area-banner">Totale</div>
                         <div style="overflow: auto; flex-grow: 1; width: 100%;">
                             <table class="premium-table" style="margin:0;">
                             <thead>
@@ -465,7 +485,7 @@
                 <div class="comparator-chart" style="width: 100%;">
                     <div class="chart-card layout-widget" style="width: 100%; min-height: 500px;" id="widget-comparator-chart">
                         <div class="chart-header" style="display: flex; justify-content: space-between; align-items: center;">
-                            <h3 data-i18n="comparator.monthlyTrend">Andamento Mensile Comparato</h3>
+                            <h3 id="comp-chart-title"><span data-i18n="comparator.monthlyTrend">Andamento Mensile Comparato</span><span id="comp-chart-area-suffix"></span></h3>
                             <select id="comp-chart-type" class="form-control" style="padding: 0.4rem; border-radius: 8px; border: 2px solid #cbd5e1; font-size: 0.9rem; font-weight: bold; color: #0f172a; cursor: pointer;" onchange="updateComparator()">
                                 <option value="bar" data-i18n="comparator.bar">Barre</option>
                                 <option value="line" data-i18n="comparator.line">Linee</option>
@@ -475,6 +495,33 @@
                             <canvas id="comparatorChart"></canvas>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <!-- Tabella Riepilogo Confronto per Area -->
+            <div class="table-card" id="widget-comparator-area-summary" style="padding: 0; margin-top: 1.5rem;">
+                <div class="comp-area-summary-header">
+                    <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="ph ph-chart-pie-slice" style="color: var(--accent-blue);"></i>
+                        <span data-i18n="comparator.areaSummaryTitle">Confronto per Area</span>
+                    </h3>
+                    <span id="comp-area-summary-period" class="comp-period-badge"></span>
+                </div>
+                <div style="overflow-x: auto; width: 100%;">
+                    <table class="premium-table" style="margin: 0;">
+                        <thead>
+                            <tr>
+                                <th data-i18n="comparator.areaCol">Area</th>
+                                <th id="comp-area-th-y1">Anno 1</th>
+                                <th id="comp-area-th-y2">Anno 2</th>
+                                <th data-i18n="comparator.diff">Diff. (R$)</th>
+                                <th data-i18n="comparator.variation">Variazione %</th>
+                            </tr>
+                        </thead>
+                        <tbody id="comp-area-summary-body">
+                            <!-- Popolato via JS -->
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
@@ -1055,6 +1102,143 @@
             </div>
         </div>
 
+        <!-- View: Comparatore Costi (Anno vs Anno) -->
+        <div id="comparatore-costi-view" class="view-section" style="padding-bottom: 3rem;">
+            <div class="comparator-header" style="display: flex; justify-content: space-between; align-items: center; margin: 0 0 1.5rem 0; background: white; padding: 1rem 2rem; border-radius: 16px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); flex-wrap: wrap; gap: 1.5rem; max-width: 100%; width: 100%; position: relative; z-index: 10;">
+                <h3 style="margin:0;"><i class="ph ph-arrows-left-right" style="color: var(--accent-red); margin-right: 8px;"></i> <span data-i18n="compCosti.title">Comparatore Costi</span></h3>
+                <div class="comparator-selectors" style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap;">
+                    <div class="select-group" style="display: flex; align-items: center; gap: 0.5rem;">
+                        <label style="font-weight: 600; font-size: 1.1rem;" data-i18n="comparator.year1">Anno 1:</label>
+                        <select id="comp-costi-year1" class="form-control" style="width: 130px; padding: 0.6rem; border-radius: 8px; border: 2px solid #cbd5e1; font-size: 1.2rem; font-weight: bold; color: #0f172a; cursor: pointer;"></select>
+                    </div>
+                    <div class="select-group" style="display: flex; align-items: center; gap: 0.5rem;">
+                        <label style="font-weight: 600; font-size: 1.1rem;" data-i18n="comparator.year2">Anno 2:</label>
+                        <select id="comp-costi-year2" class="form-control" style="width: 130px; padding: 0.6rem; border-radius: 8px; border: 2px solid #cbd5e1; font-size: 1.2rem; font-weight: bold; color: #0f172a; cursor: pointer;"></select>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; width: 100%; justify-content: space-between;">
+                    <div class="comparator-area-filters" id="comp-costi-scope-filters" role="group">
+                        <span class="comparator-area-label" data-i18n="compCosti.scopeLabel">Ambito:</span>
+                        <button type="button" class="comp-area-pill comp-costi-scope-pill active" data-scope="all" onclick="setCostiComparatorScope('all')">
+                            <i class="ph ph-squares-four"></i> <span data-i18n="compCosti.scopeAll">Totale Costi</span>
+                        </button>
+                        <button type="button" class="comp-area-pill comp-costi-scope-pill" data-scope="ord" onclick="setCostiComparatorScope('ord')">
+                            <i class="ph ph-receipt"></i> <span data-i18n="compCosti.scopeOrd">Spese Ordinarie</span>
+                        </button>
+                        <button type="button" class="comp-area-pill comp-costi-scope-pill" data-scope="imm" onclick="setCostiComparatorScope('imm')">
+                            <i class="ph ph-buildings"></i> <span data-i18n="compCosti.scopeImm">Immobilizzazioni</span>
+                        </button>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                        <label for="comp-costi-category" class="comparator-area-label" data-i18n="compCosti.categoryLabel">Categoria:</label>
+                        <select id="comp-costi-category" class="comp-costi-cat-select" onchange="setCostiComparatorCategory(this.value)">
+                            <option value="__ALL__" data-i18n="compCosti.allCategories">Tutte le Categorie</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="comparator-grid responsive-comparator-grid">
+                <!-- Colonna Sinistra (Tabelle) -->
+                <div class="comparator-tables" style="display: flex; flex-direction: column; gap: 1.5rem; width: 100%;">
+                    <!-- Tabella Mensile Costi -->
+                    <div class="table-card" id="comp-costi-table-card" style="padding: 0; display: flex; flex-direction: column; width: 100%; max-width: 100%; min-width: 0;">
+                        <div id="comp-costi-table-banner" class="comp-table-area-banner">TOTALE COSTI</div>
+                        <div style="overflow: auto; flex-grow: 1; width: 100%;">
+                            <table class="premium-table" style="margin: 0;">
+                                <thead>
+                                    <tr>
+                                        <th data-i18n="comparator.months">Mesi</th>
+                                        <th id="comp-costi-th-y1">Anno 1</th>
+                                        <th id="comp-costi-th-y2">Anno 2</th>
+                                        <th data-i18n="comparator.variation">Variazione %</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="comp-costi-table-body">
+                                    <!-- Popolato via JS -->
+                                </tbody>
+                                <tfoot id="comp-costi-table-foot" style="background-color: #f1f5f9; font-weight: bold;">
+                                    <!-- Popolato via JS -->
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Tabella YTD Costi -->
+                    <div class="table-card" id="comp-costi-ytd-card" style="padding: 0; display: flex; flex-direction: column; border: 1px solid #cbd5e1; width: 100%; max-width: 100%; min-width: 0;">
+                        <div id="comp-costi-ytd-title" style="background-color: #cbd5e1; padding: 0.75rem; text-align: center; font-weight: bold; font-size: 0.9rem; color: #1e293b; flex-shrink: 0;">YTD</div>
+                        <div style="overflow: auto; flex-grow: 1; width: 100%;">
+                            <table class="premium-table" style="margin: 0;">
+                                <thead>
+                                    <tr>
+                                        <th id="comp-costi-ytd-th-y1" style="text-align: right;">Anno 1</th>
+                                        <th id="comp-costi-ytd-th-y2">Anno 2</th>
+                                        <th data-i18n="comparator.diff">Diff. (R$)</th>
+                                        <th data-i18n="comparator.variation">Variazione %</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="comp-costi-ytd-body">
+                                    <!-- Popolato via JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div style="padding: 1rem; background-color: #fef2f2; color: #991b1b; font-size: 0.85rem; border-radius: 8px; border: 1px solid #fecaca; line-height: 1.4;">
+                        <strong data-i18n="comparator.infoTitle">Info YTD:</strong> <span data-i18n="compCosti.info">La comparazione YTD confronta l'anno più recente con l'anno precedente sui soli mesi in cui sono presenti dati, garantendo un confronto omogeneo. Per i costi, un aumento (+) è evidenziato in rosso e una riduzione (-) in verde.</span>
+                    </div>
+                </div>
+
+                <!-- Colonna Destra (Grafico) -->
+                <div class="comparator-chart" style="width: 100%;">
+                    <div class="chart-card" style="width: 100%; min-height: 500px;" id="comp-costi-chart-card">
+                        <div class="chart-header" style="display: flex; justify-content: space-between; align-items: center;">
+                            <h3 id="comp-costi-chart-title"><span data-i18n="compCosti.monthlyTrend">Andamento Mensile Costi</span><span id="comp-costi-chart-suffix"></span></h3>
+                            <select id="comp-costi-chart-type" class="form-control" style="padding: 0.4rem; border-radius: 8px; border: 2px solid #cbd5e1; font-size: 0.9rem; font-weight: bold; color: #0f172a; cursor: pointer;" onchange="updateCostiComparator()">
+                                <option value="bar" data-i18n="comparator.bar">Barre</option>
+                                <option value="line" data-i18n="comparator.line">Linee</option>
+                            </select>
+                        </div>
+                        <div class="chart-container" style="position: relative; height: 420px; width: 100%;">
+                            <canvas id="compCostiChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabella Analitica per Categoria e Voce di Costo -->
+            <div class="table-card" id="comp-costi-analytical-card" style="padding: 0; margin-top: 1.5rem;">
+                <div class="comp-area-summary-header">
+                    <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem;">
+                        <i class="ph ph-list-magnifying-glass" style="color: var(--accent-red);"></i>
+                        <span data-i18n="compCosti.analyticalTitle">Confronto Analitico per Categoria e Voce</span>
+                    </h3>
+                    <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                        <span id="comp-costi-analytical-period" class="comp-period-badge"></span>
+                        <button type="button" id="comp-costi-expand-btn" class="comp-costi-expand-btn" onclick="toggleAllCostiComparatorCategories()">
+                            <i class="ph ph-caret-double-down"></i> <span data-i18n="compCosti.expandAll">Espandi tutto</span>
+                        </button>
+                    </div>
+                </div>
+                <div style="overflow-x: auto; width: 100%;">
+                    <table class="premium-table" id="comp-costi-analytical-table" style="margin: 0;">
+                        <thead>
+                            <tr>
+                                <th style="text-align: left;" data-i18n="compCosti.categoryCol">Categoria / Voce di Costo</th>
+                                <th id="comp-costi-ana-th-y1" style="text-align: right;">Anno 1</th>
+                                <th id="comp-costi-ana-th-y2" style="text-align: right;">Anno 2</th>
+                                <th style="text-align: right;" data-i18n="comparator.diff">Diff. (R$)</th>
+                                <th style="text-align: right;" data-i18n="comparator.variation">Variazione %</th>
+                            </tr>
+                        </thead>
+                        <tbody id="comp-costi-analytical-body">
+                            <!-- Popolato via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
         <!-- View: Comparatore Ricavi / Costi -->
         <div id="comparatore-ricavi-costi-view" class="view-section" style="padding-bottom: 3rem;">
             <div class="header-actions" style="margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
@@ -1395,7 +1579,7 @@
 
     <script src="db_preload.js?v=2"></script>
     <script src="costi_preload.js?v=2"></script>
-    <script src="app3.js?v=68"></script>
+    <script src="app3.js?v=70"></script>
     <script>
         function goToAnalisiOccupazione() {
             // Seleziona il radio button dell'occupazione

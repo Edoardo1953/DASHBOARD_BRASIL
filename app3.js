@@ -478,6 +478,18 @@ function initNavigation() {
                 if (typeof window.renderSpeseDettaglioView === 'function') {
                     window.renderSpeseDettaglioView();
                 }
+            } else if(targetView === 'comparatore-costi-view') {
+                const mainFilters = document.getElementById('year-filters');
+                const costiFilters = document.getElementById('costi-year-filters');
+                const btn1 = document.getElementById('restoreYearsBtnTop');
+                const btn2 = document.getElementById('toggle-multi-select');
+                if (mainFilters) mainFilters.style.display = 'none';
+                if (costiFilters) costiFilters.style.display = 'none';
+                if (btn1) btn1.style.display = 'none';
+                if (btn2) btn2.style.display = 'none';
+                if (typeof window.updateCostiComparator === 'function') {
+                    window.updateCostiComparator();
+                }
             } else if(targetView === 'comparatore-ricavi-costi-view') {
                 const mainFilters = document.getElementById('year-filters');
                 const costiFilters = document.getElementById('costi-year-filters');
@@ -527,6 +539,10 @@ function initNavigation() {
             } else if (targetView === 'spese-dettaglio-view') {
                 if (typeof window.renderSpeseDettaglioView === 'function') {
                     window.renderSpeseDettaglioView();
+                }
+            } else if (targetView === 'comparatore-costi-view') {
+                if (typeof window.updateCostiComparator === 'function') {
+                    window.updateCostiComparator();
                 }
             } else if (targetView === 'comparatore-ricavi-costi-view') {
                 if (typeof window.renderComparatoreRicaviCostiView === 'function') {
@@ -2424,6 +2440,131 @@ window.changeChartType = function(chartId, newType) {
 // COMPARATOR LOGIC
 // ==========================================
 
+let comparatorSelectedArea = 'total';
+
+function getComparatorAreaConfig(area) {
+    const tr = (key, fallback) => {
+        if (typeof t === 'function') {
+            const val = t(key);
+            if (val && val !== key) return val;
+        }
+        return fallback;
+    };
+    switch (area) {
+        case 'diarias':
+            return { key: 'diarias', label: tr('comparator.areaDiarias', 'Diarie'), color: '#3b82f6' };
+        case 'ab':
+            return { key: 'ab', label: tr('comparator.areaAB', 'A&B'), color: '#f59e0b' };
+        case 'spa':
+            return { key: 'spa', label: tr('comparator.areaSpa', 'SPA'), color: '#10b981' };
+        case 'total':
+        default:
+            return { key: 'total', label: tr('comparator.areaTotal', 'Totale'), color: '#1e293b' };
+    }
+}
+
+function getComparatorRecordValue(item, area) {
+    if (!item) return 0;
+    switch (area) {
+        case 'diarias':
+            return parseFloat(item["Diarias"]) || 0;
+        case 'ab':
+            return parseFloat(item["A&B"]) || 0;
+        case 'spa':
+            return (parseFloat(item["Spa"]) || 0) + (parseFloat(item["Outros"]) || 0);
+        case 'total':
+        default:
+            return parseFloat(item["Total (Net sales)"]) || parseFloat(item["Diarias"]) || 0;
+    }
+}
+
+window.setComparatorArea = function(area) {
+    const validAreas = ['total', 'diarias', 'ab', 'spa'];
+    comparatorSelectedArea = validAreas.includes(area) ? area : 'total';
+    const pills = document.querySelectorAll('#comp-area-filters .comp-area-pill');
+    pills.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.area === comparatorSelectedArea);
+    });
+    window.updateComparator();
+};
+
+function renderComparatorAreaSummary(y1Data, y2Data, year1, year2, lastValidMonthIndex) {
+    const tbody = document.getElementById('comp-area-summary-body');
+    if (!tbody) return;
+
+    const thY1 = document.getElementById('comp-area-th-y1');
+    const thY2 = document.getElementById('comp-area-th-y2');
+    if (thY1) thY1.textContent = year1;
+    if (thY2) thY2.textContent = year2;
+
+    const periodBadge = document.getElementById('comp-area-summary-period');
+    if (periodBadge) {
+        const getMonthShort = (idx) => {
+            const m = MONTHS_ORDER[idx];
+            if (typeof t === 'function') {
+                const key = 'month.' + m.toLowerCase();
+                const val = t(key);
+                if (val && val !== key) return val;
+            }
+            return m.substring(0, 3);
+        };
+        if (lastValidMonthIndex < 11) {
+            periodBadge.textContent = `YTD (${getMonthShort(0)} - ${getMonthShort(lastValidMonthIndex)})`;
+        } else {
+            const fullYearLabel = (typeof t === 'function' && t('comparator.fullYear') !== 'comparator.fullYear')
+                ? t('comparator.fullYear')
+                : 'Anno Completo';
+            periodBadge.textContent = fullYearLabel;
+        }
+    }
+
+    const areaKeys = ['diarias', 'ab', 'spa', 'total'];
+    tbody.innerHTML = '';
+
+    areaKeys.forEach(areaKey => {
+        const cfg = getComparatorAreaConfig(areaKey);
+        let sumY1 = 0;
+        let sumY2 = 0;
+        for (let i = 0; i <= lastValidMonthIndex; i++) {
+            const monthName = MONTHS_ORDER[i];
+            const itemY1 = y1Data.find(x => x["MESE"] === monthName);
+            const itemY2 = y2Data.find(x => x["MESE"] === monthName);
+            sumY1 += getComparatorRecordValue(itemY1, areaKey);
+            sumY2 += getComparatorRecordValue(itemY2, areaKey);
+        }
+
+        const diff = sumY2 - sumY1;
+        const diffSign = diff > 0 ? '+' : (diff < 0 ? '-' : '');
+        const diffColor = diff > 0 ? '#16a34a' : (diff < 0 ? '#dc2626' : '#64748b');
+        const diffText = `${diffSign}${formatCurrency(Math.abs(diff))}`;
+
+        let percColor = '#64748b';
+        let percText = '-';
+        if (sumY1 > 0 && sumY2 > 0) {
+            const diffPerc = ((sumY2 - sumY1) / sumY1) * 100;
+            percColor = diffPerc >= 0 ? '#16a34a' : '#dc2626';
+            percText = (diffPerc >= 0 ? '+' : '') + diffPerc.toFixed(2) + '%';
+        } else if (sumY1 === 0 && sumY2 === 0) {
+            percText = '0.00%';
+        }
+
+        const tr = document.createElement('tr');
+        const classes = ['comp-summary-row'];
+        if (areaKey === 'total') classes.push('comp-summary-row-total');
+        if (areaKey === comparatorSelectedArea) classes.push('active-area');
+        tr.className = classes.join(' ');
+        tr.setAttribute('onclick', `setComparatorArea('${areaKey}')`);
+        tr.innerHTML = `
+            <td><span class="comp-area-dot" style="background-color: ${cfg.color};"></span><strong>${cfg.label}</strong></td>
+            <td>${formatCurrency(sumY1)}</td>
+            <td>${formatCurrency(sumY2)}</td>
+            <td style="color:${diffColor}; font-weight:bold;">${diffText}</td>
+            <td style="color:${percColor}; font-weight:bold;">${percText}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
 window.updateComparator = function() {
     const db = getDB();
     if(db.length === 0) return;
@@ -2449,13 +2590,31 @@ window.updateComparator = function() {
         selectY1.addEventListener('change', updateComparator);
         selectY2.addEventListener('change', updateComparator);
     }
+
+    // Sincronizza stato visivo delle pillole area
+    document.querySelectorAll('#comp-area-filters .comp-area-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.area === comparatorSelectedArea);
+    });
+
+    const areaCfg = getComparatorAreaConfig(comparatorSelectedArea);
     
     const year1 = parseInt(selectY1.value);
     const year2 = parseInt(selectY2.value);
+
+    const areaBanner = document.getElementById('comp-table-area-banner');
+    if (areaBanner) {
+        areaBanner.textContent = `${areaCfg.label.toUpperCase()} (${year1} VS ${year2})`;
+        areaBanner.style.backgroundColor = areaCfg.color;
+    }
+
+    const chartAreaSuffix = document.getElementById('comp-chart-area-suffix');
+    if (chartAreaSuffix) {
+        chartAreaSuffix.textContent = ` — ${areaCfg.label}`;
+    }
     
     const ytdTitle = document.getElementById('comp-ytd-title');
     if(ytdTitle) {
-        ytdTitle.textContent = `YTD (${year1} VS ${year2})`;
+        ytdTitle.textContent = `YTD — ${areaCfg.label} (${year1} VS ${year2})`;
     }
     
     document.getElementById('comp-th-y1').textContent = year1;
@@ -2480,7 +2639,12 @@ window.updateComparator = function() {
     let lastValidMonthIndex = -1;
     for(let i=0; i<12; i++) {
         const item = mostRecentYearData.find(x => x["MESE"] === MONTHS_ORDER[i]);
-        if(item && (parseFloat(item["Total (Net sales)"]) > 0 || parseFloat(item["Diarias"]) > 0)) {
+        if (item && (
+            parseFloat(item["Total (Net sales)"]) > 0 ||
+            parseFloat(item["Diarias"]) > 0 ||
+            parseFloat(item["A&B"]) > 0 ||
+            (parseFloat(item["Spa"]) || 0) > 0
+        )) {
             lastValidMonthIndex = i;
         }
     }
@@ -2494,8 +2658,8 @@ window.updateComparator = function() {
         const itemY1 = y1Data.find(x => x["MESE"] === monthName);
         const itemY2 = y2Data.find(x => x["MESE"] === monthName);
         
-        let val1 = itemY1 ? (parseFloat(itemY1["Total (Net sales)"] || itemY1["Diarias"]) || 0) : 0;
-        let val2 = itemY2 ? (parseFloat(itemY2["Total (Net sales)"] || itemY2["Diarias"]) || 0) : 0;
+        let val1 = getComparatorRecordValue(itemY1, comparatorSelectedArea);
+        let val2 = getComparatorRecordValue(itemY2, comparatorSelectedArea);
         
         chartDataY1[i] = val1 === 0 ? null : val1;
         chartDataY2[i] = val2 === 0 ? null : val2;
@@ -2581,11 +2745,13 @@ window.updateComparator = function() {
             <td style="color:${colorYtd}; font-weight:bold;">${textYtd}</td>
         </tr>
     `;
+
+    renderComparatorAreaSummary(y1Data, y2Data, year1, year2, lastValidMonthIndex);
     
-    drawComparatorChart(chartDataY1, chartDataY2, year1, year2);
+    drawComparatorChart(chartDataY1, chartDataY2, year1, year2, areaCfg);
 };
 
-function drawComparatorChart(dataY1, dataY2, year1, year2) {
+function drawComparatorChart(dataY1, dataY2, year1, year2, areaCfg) {
     const canvas = document.getElementById('comparatorChart');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -2597,13 +2763,23 @@ function drawComparatorChart(dataY1, dataY2, year1, year2) {
         comparatorChartInstance.destroy();
     }
 
+    const cfg = areaCfg || getComparatorAreaConfig(comparatorSelectedArea);
+    const localizedMonths = MONTHS_ORDER.map(m => {
+        if (typeof t === 'function') {
+            const key = 'month.' + m.toLowerCase();
+            const val = t(key);
+            if (val && val !== key) return val;
+        }
+        return m.substring(0, 3);
+    });
+
     comparatorChartInstance = new Chart(ctx, {
         type: chartType,
         data: {
-            labels: MONTHS_ORDER.map(m => m.substring(0,3)),
+            labels: localizedMonths,
             datasets: [
                 {
-                    label: `Fatturato ${year1}`,
+                    label: `${cfg.label} ${year1}`,
                     data: dataY1,
                     backgroundColor: 'rgba(59, 130, 246, 0.8)',
                     borderColor: 'rgba(59, 130, 246, 1)',
@@ -2611,7 +2787,7 @@ function drawComparatorChart(dataY1, dataY2, year1, year2) {
                     borderRadius: 4
                 },
                 {
-                    label: `Fatturato ${year2}`,
+                    label: `${cfg.label} ${year2}`,
                     data: dataY2,
                     backgroundColor: 'rgba(239, 68, 68, 0.8)',
                     borderColor: 'rgba(239, 68, 68, 1)',
@@ -3142,10 +3318,14 @@ document.addEventListener('languageChanged', (e) => {
     console.log('Language changed to', e.detail.language);
     if (document.getElementById('monthlyChart')) { if(typeof updateMonthlyDashboard === 'function') updateMonthlyDashboard(); }
     if (document.getElementById('yearlyTableBody')) { if(typeof updateYearlyHistory === 'function') updateYearlyHistory(); }
+    if (document.getElementById('comp-table-body')) { if(typeof updateComparator === 'function') updateComparator(); }
     if (document.getElementById('analisi-dati-tbody')) { if(typeof updateAnalisiDati === 'function') updateAnalisiDati(); }
     if (document.getElementById('analisi-area-tbody')) { if(typeof updateAnalisiArea === 'function') updateAnalisiArea(); }
     if (document.getElementById('spese-dettaglio-view') && !document.getElementById('spese-dettaglio-view').classList.contains('hidden')) {
         if(typeof window.renderSpeseDettaglioView === 'function') window.renderSpeseDettaglioView();
+    }
+    if (document.getElementById('comp-costi-table-body') && typeof window.updateCostiComparator === 'function') {
+        window.updateCostiComparator();
     }
     if (document.getElementById('comparatore-ricavi-costi-view') && !document.getElementById('comparatore-ricavi-costi-view').classList.contains('hidden')) {
         if(typeof window.renderComparatoreRicaviCostiView === 'function') window.renderComparatoreRicaviCostiView();
@@ -4162,6 +4342,7 @@ window.fetchCostiData = async function() {
             if (cached) {
                 window.costiData = JSON.parse(cached);
                 window.renderCostiTables();
+                if (typeof window.updateCostiComparator === 'function') window.updateCostiComparator();
                 return;
             } else {
                 throw fetchErr; // No cache, throw to show error and upload button
@@ -4199,6 +4380,7 @@ window.fetchCostiData = async function() {
         } catch(e) { console.warn("Could not save costiData to localStorage"); }
         
         window.renderCostiTables();
+        if (typeof window.updateCostiComparator === 'function') window.updateCostiComparator();
         
     } catch (e) {
         console.error("Errore nel caricamento o parsing dei costi:", e);
@@ -4250,6 +4432,7 @@ window.handleManualCostiUpload = function(event) {
             if (window.costiData.length > 0) {
                 try { localStorage.setItem('sombra_costi_data', JSON.stringify(window.costiData)); } catch(err) {}
                 window.renderCostiTables();
+                if (typeof window.updateCostiComparator === 'function') window.updateCostiComparator();
             } else {
                 alert("Nessun dato trovato nei fogli corretti.");
             }
@@ -5390,6 +5573,624 @@ window.renderSpeseMonthlyTable = function() {
     // Disegna Grafico Voci di Spesa
     window.drawSpeseDettaglioChart();
 };
+
+// ==========================================
+// LOGICA COMPARATORE COSTI (ANNO VS ANNO)
+// ==========================================
+
+let compCostiChartInstance = null;
+let compCostiScope = 'all'; // 'all' | 'ord' | 'imm'
+let compCostiCategory = '__ALL__';
+let compCostiExpandedCats = new Set();
+let compCostiAllCatKeys = [];
+
+const COSTI_COMP_MONTHS = [
+    "Gennaio", "Febbraio", "Marzo", "Aprile", "Maggio", "Giugno",
+    "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"
+];
+const COSTI_COMP_MONTH_KEYS = [
+    'month.jan', 'month.feb', 'month.mar', 'month.apr', 'month.may', 'month.jun',
+    'month.jul', 'month.aug', 'month.sep', 'month.oct', 'month.nov', 'month.dec'
+];
+const COSTI_COMP_MONTHS_3L = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
+
+function compCostiTr(key, fallback) {
+    if (typeof t === 'function') {
+        const val = t(key);
+        if (val && val !== key) return val;
+    }
+    return fallback;
+}
+
+function getCompCostiShortMonth(idx) {
+    return compCostiTr(COSTI_COMP_MONTH_KEYS[idx], COSTI_COMP_MONTHS_3L[idx] || '');
+}
+
+function ensureCostiDataLoaded() {
+    if ((!window.costiData || window.costiData.length === 0)) {
+        try {
+            const cached = localStorage.getItem('sombra_costi_data');
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    window.costiData = parsed;
+                }
+            }
+        } catch (e) {
+            console.warn('Errore caricamento sombra_costi_data da localStorage:', e);
+        }
+    }
+}
+
+function getCostiValidRows() {
+    return (window.costiData || []).filter(r => r && r.Categoria && r.Categoria !== '[TOTALE GENERALE]');
+}
+
+function getCostiScopeConfig(scope) {
+    switch (scope) {
+        case 'ord':
+            return { key: 'ord', label: compCostiTr('compCosti.scopeOrd', 'Spese Ordinarie'), color: '#dc2626' };
+        case 'imm':
+            return { key: 'imm', label: compCostiTr('compCosti.scopeImm', 'Immobilizzazioni'), color: '#3b82f6' };
+        case 'all':
+        default:
+            return { key: 'all', label: compCostiTr('compCosti.scopeAll', 'Totale Costi'), color: '#1e293b' };
+    }
+}
+
+function calcCostVariation(val1, val2) {
+    if (val1 > 0 && val2 > 0) {
+        const diff = ((val2 - val1) / val1) * 100;
+        const color = diff > 0 ? '#dc2626' : (diff < 0 ? '#16a34a' : '#64748b');
+        const sign = diff >= 0 ? '+' : '';
+        return { text: sign + diff.toFixed(2) + '%', color };
+    } else if (val1 === 0 && val2 === 0) {
+        return { text: '0.00%', color: '#64748b' };
+    } else if (val1 === 0 && val2 > 0) {
+        return { text: '+100.00%', color: '#dc2626' };
+    } else if (val1 > 0 && val2 === 0) {
+        return { text: '-100.00%', color: '#16a34a' };
+    }
+    return { text: '-', color: '#64748b' };
+}
+
+function formatCostDiffCurrency(val1, val2) {
+    const diff = val2 - val1;
+    const sign = diff > 0 ? '+' : (diff < 0 ? '-' : '');
+    const color = diff > 0 ? '#dc2626' : (diff < 0 ? '#16a34a' : '#64748b');
+    return { text: sign + formatCurrency(Math.abs(diff)), color };
+}
+
+function makeCostiSafeId(str) {
+    return String(str).replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function updateCostiExpandButtonUI() {
+    const btn = document.getElementById('comp-costi-expand-btn');
+    if (!btn) return;
+    const allExpanded = compCostiAllCatKeys.length > 0 && compCostiAllCatKeys.every(k => compCostiExpandedCats.has(k));
+    const icon = allExpanded ? 'ph-caret-double-up' : 'ph-caret-double-down';
+    const label = allExpanded
+        ? compCostiTr('compCosti.collapseAll', 'Comprimi tutto')
+        : compCostiTr('compCosti.expandAll', 'Espandi tutto');
+    btn.innerHTML = `<i class="ph ${icon}"></i> <span>${label}</span>`;
+}
+
+window.setCostiComparatorScope = function(scope) {
+    const validScopes = ['all', 'ord', 'imm'];
+    compCostiScope = validScopes.includes(scope) ? scope : 'all';
+    compCostiCategory = '__ALL__';
+    document.querySelectorAll('#comp-costi-scope-filters .comp-costi-scope-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.scope === compCostiScope);
+    });
+    window.updateCostiComparator();
+};
+
+window.setCostiComparatorCategory = function(cat) {
+    compCostiCategory = cat || '__ALL__';
+    window.updateCostiComparator();
+};
+
+window.toggleCostiComparatorCat = function(catKey) {
+    if (compCostiExpandedCats.has(catKey)) {
+        compCostiExpandedCats.delete(catKey);
+    } else {
+        compCostiExpandedCats.add(catKey);
+    }
+    const safeId = makeCostiSafeId(catKey);
+    const isExpanded = compCostiExpandedCats.has(catKey);
+    document.querySelectorAll(`.comp-costi-child-of-${safeId}`).forEach(tr => {
+        tr.style.display = isExpanded ? '' : 'none';
+    });
+    const caret = document.getElementById(`comp-costi-caret-${safeId}`);
+    if (caret) {
+        caret.classList.toggle('expanded', isExpanded);
+    }
+    updateCostiExpandButtonUI();
+};
+
+window.toggleAllCostiComparatorCategories = function() {
+    const allExpanded = compCostiAllCatKeys.length > 0 && compCostiAllCatKeys.every(k => compCostiExpandedCats.has(k));
+    if (allExpanded) {
+        compCostiExpandedCats.clear();
+    } else {
+        compCostiAllCatKeys.forEach(k => compCostiExpandedCats.add(k));
+    }
+    compCostiAllCatKeys.forEach(k => {
+        const safeId = makeCostiSafeId(k);
+        const expanded = compCostiExpandedCats.has(k);
+        document.querySelectorAll(`.comp-costi-child-of-${safeId}`).forEach(tr => {
+            tr.style.display = expanded ? '' : 'none';
+        });
+        const caret = document.getElementById(`comp-costi-caret-${safeId}`);
+        if (caret) caret.classList.toggle('expanded', expanded);
+    });
+    updateCostiExpandButtonUI();
+};
+
+window.updateCostiComparator = function() {
+    ensureCostiDataLoaded();
+    const validRows = getCostiValidRows();
+    if (validRows.length === 0) return;
+
+    const selectY1 = document.getElementById('comp-costi-year1');
+    const selectY2 = document.getElementById('comp-costi-year2');
+    const tableBody = document.getElementById('comp-costi-table-body');
+    if (!selectY1 || !selectY2 || !tableBody) return;
+
+    const availableYears = [...new Set(validRows.map(r => parseInt(r.Anno, 10)).filter(y => !isNaN(y)))].sort((a, b) => b - a);
+    if (availableYears.length === 0) return;
+
+    const existingYearsKey = Array.from(selectY1.options).map(o => o.value).join(',');
+    const newYearsKey = availableYears.join(',');
+    if (existingYearsKey !== newYearsKey) {
+        const prevY1 = selectY1.value;
+        const prevY2 = selectY2.value;
+        selectY1.innerHTML = '';
+        selectY2.innerHTML = '';
+        availableYears.forEach(year => {
+            selectY1.add(new Option(year, year));
+            selectY2.add(new Option(year, year));
+        });
+        if (prevY1 && availableYears.includes(parseInt(prevY1, 10))) {
+            selectY1.value = prevY1;
+        } else if (availableYears.length > 1) {
+            selectY1.value = availableYears[1];
+        } else {
+            selectY1.value = availableYears[0];
+        }
+        if (prevY2 && availableYears.includes(parseInt(prevY2, 10))) {
+            selectY2.value = prevY2;
+        } else {
+            selectY2.value = availableYears[0];
+        }
+        if (!selectY1.dataset.bound) {
+            selectY1.addEventListener('change', window.updateCostiComparator);
+            selectY1.dataset.bound = '1';
+        }
+        if (!selectY2.dataset.bound) {
+            selectY2.addEventListener('change', window.updateCostiComparator);
+            selectY2.dataset.bound = '1';
+        }
+    }
+
+    // Sincronizza pillole ambito
+    document.querySelectorAll('#comp-costi-scope-filters .comp-costi-scope-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.scope === compCostiScope);
+    });
+
+    // Filtra righe per ambito (prima del filtro categoria)
+    const scopeRows = validRows.filter(r => {
+        if (compCostiScope === 'ord') return r.MacroType !== 'Immobilizzato';
+        if (compCostiScope === 'imm') return r.MacroType === 'Immobilizzato';
+        return true;
+    });
+
+    // Popola dropdown categorie in base all'ambito
+    const catSelect = document.getElementById('comp-costi-category');
+    const availableCats = [...new Set(scopeRows.map(r => r.Categoria))].sort();
+    if (compCostiCategory !== '__ALL__' && !availableCats.includes(compCostiCategory)) {
+        compCostiCategory = '__ALL__';
+    }
+    if (catSelect) {
+        catSelect.innerHTML = '';
+        catSelect.add(new Option(compCostiTr('compCosti.allCategories', 'Tutte le Categorie'), '__ALL__'));
+        availableCats.forEach(cat => {
+            catSelect.add(new Option(cat, cat));
+        });
+        catSelect.value = compCostiCategory;
+    }
+
+    const year1 = parseInt(selectY1.value, 10);
+    const year2 = parseInt(selectY2.value, 10);
+    const newerYear = Math.max(year1, year2);
+
+    // Determina ultimo mese valido sull'intero dataset di costi per newerYear (confronto YTD omogeneo)
+    let lastValidMonthIndex = -1;
+    validRows.filter(r => parseInt(r.Anno, 10) === newerYear).forEach(r => {
+        COSTI_COMP_MONTHS.forEach((m, idx) => {
+            if ((parseFloat(r[m]) || 0) > 0 && idx > lastValidMonthIndex) {
+                lastValidMonthIndex = idx;
+            }
+        });
+    });
+    if (lastValidMonthIndex === -1) lastValidMonthIndex = 11;
+    const isYtd = lastValidMonthIndex < 11;
+
+    const scopeCfg = getCostiScopeConfig(compCostiScope);
+    const activeLabel = compCostiCategory !== '__ALL__' ? compCostiCategory : scopeCfg.label;
+    const activeRows = compCostiCategory !== '__ALL__'
+        ? scopeRows.filter(r => r.Categoria === compCostiCategory)
+        : scopeRows;
+
+    const banner = document.getElementById('comp-costi-table-banner');
+    if (banner) {
+        banner.textContent = `${activeLabel.toUpperCase()} (${year1} VS ${year2})`;
+        banner.style.backgroundColor = scopeCfg.color;
+    }
+
+    const chartSuffix = document.getElementById('comp-costi-chart-suffix');
+    if (chartSuffix) {
+        chartSuffix.textContent = ` — ${activeLabel}`;
+    }
+
+    const ytdTitle = document.getElementById('comp-costi-ytd-title');
+    if (ytdTitle) {
+        const periodTag = isYtd
+            ? `YTD (${getCompCostiShortMonth(0)} - ${getCompCostiShortMonth(lastValidMonthIndex)})`
+            : compCostiTr('comparator.fullYear', 'Anno Completo');
+        ytdTitle.textContent = `${periodTag} — ${activeLabel} (${year1} VS ${year2})`;
+    }
+
+    const thY1 = document.getElementById('comp-costi-th-y1');
+    const thY2 = document.getElementById('comp-costi-th-y2');
+    const ytdThY1 = document.getElementById('comp-costi-ytd-th-y1');
+    const ytdThY2 = document.getElementById('comp-costi-ytd-th-y2');
+    if (thY1) thY1.textContent = year1;
+    if (thY2) thY2.textContent = year2;
+    if (ytdThY1) ytdThY1.textContent = year1;
+    if (ytdThY2) ytdThY2.textContent = year2;
+
+    const y1Rows = activeRows.filter(r => parseInt(r.Anno, 10) === year1);
+    const y2Rows = activeRows.filter(r => parseInt(r.Anno, 10) === year2);
+
+    tableBody.innerHTML = '';
+    let y1Total = 0;
+    let y2Total = 0;
+    let y1YtdTotal = 0;
+    let y2YtdTotal = 0;
+
+    const chartDataY1 = Array(12).fill(null);
+    const chartDataY2 = Array(12).fill(null);
+    const excludedTooltip = compCostiTr('speseDettaglio.ytdExcludedMonth', 'Mese escluso dal confronto YTD');
+
+    for (let i = 0; i < 12; i++) {
+        const mName = COSTI_COMP_MONTHS[i];
+        const shortM = getCompCostiShortMonth(i);
+        const val1 = y1Rows.reduce((sum, r) => sum + (parseFloat(r[mName]) || 0), 0);
+        const val2 = y2Rows.reduce((sum, r) => sum + (parseFloat(r[mName]) || 0), 0);
+
+        const isExcluded = isYtd && i > lastValidMonthIndex;
+
+        chartDataY1[i] = val1 === 0 ? null : val1;
+        chartDataY2[i] = (isExcluded && val2 === 0) ? null : (val2 === 0 ? null : val2);
+
+        y1Total += val1;
+        y2Total += val2;
+
+        if (i <= lastValidMonthIndex) {
+            y1YtdTotal += val1;
+            y2YtdTotal += val2;
+        }
+
+        const tr = document.createElement('tr');
+        if (isExcluded) {
+            const v1Style = year1 !== newerYear ? 'color:#94a3b8; opacity:0.45; font-style:italic;' : '';
+            const v2Style = year2 !== newerYear ? 'color:#94a3b8; opacity:0.45; font-style:italic;' : '';
+            tr.innerHTML = `
+                <td style="text-align:center;"><strong>${i + 1} - ${shortM}</strong></td>
+                <td style="${v1Style}" title="${excludedTooltip}">${formatCurrency(val1)}</td>
+                <td style="${v2Style}" title="${excludedTooltip}">${formatCurrency(val2)}</td>
+                <td style="color:#94a3b8; font-weight:bold;" title="${excludedTooltip}">-</td>
+            `;
+        } else {
+            const varRes = calcCostVariation(val1, val2);
+            tr.innerHTML = `
+                <td style="text-align:center;"><strong>${i + 1} - ${shortM}</strong></td>
+                <td>${formatCurrency(val1)}</td>
+                <td>${formatCurrency(val2)}</td>
+                <td style="color:${varRes.color}; font-weight:bold;">${varRes.text}</td>
+            `;
+        }
+        tableBody.appendChild(tr);
+    }
+
+    const totFoot = document.getElementById('comp-costi-table-foot');
+    if (totFoot) {
+        const totVar = calcCostVariation(y1Total, y2Total);
+        const totLabel = isYtd ? 'TOTAL (12M)' : 'TOTAL';
+        totFoot.innerHTML = `
+            <tr>
+                <td style="text-align:center;">${totLabel}</td>
+                <td>${formatCurrency(y1Total)}</td>
+                <td>${formatCurrency(y2Total)}</td>
+                <td style="color:${isYtd ? '#64748b' : totVar.color}; font-weight:bold;">${isYtd ? '-' : totVar.text}</td>
+            </tr>
+        `;
+    }
+
+    const ytdBody = document.getElementById('comp-costi-ytd-body');
+    if (ytdBody) {
+        const ytdDiff = formatCostDiffCurrency(y1YtdTotal, y2YtdTotal);
+        const ytdVar = calcCostVariation(y1YtdTotal, y2YtdTotal);
+        ytdBody.innerHTML = `
+            <tr style="background-color: #f1f5f9;">
+                <td style="text-align: right;"><strong>${formatCurrency(y1YtdTotal)}</strong></td>
+                <td><strong>${formatCurrency(y2YtdTotal)}</strong></td>
+                <td style="color:${ytdDiff.color}; font-weight:bold;">${ytdDiff.text}</td>
+                <td style="color:${ytdVar.color}; font-weight:bold;">${ytdVar.text}</td>
+            </tr>
+        `;
+    }
+
+    drawCostiComparatorChart(chartDataY1, chartDataY2, year1, year2, activeLabel);
+    renderCostiComparatorAnalyticalTable(validRows, year1, year2, lastValidMonthIndex, isYtd);
+};
+
+function drawCostiComparatorChart(dataY1, dataY2, year1, year2, activeLabel) {
+    const canvas = document.getElementById('compCostiChart');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    const chartTypeSelect = document.getElementById('comp-costi-chart-type');
+    const chartType = chartTypeSelect ? chartTypeSelect.value : 'bar';
+
+    if (compCostiChartInstance) {
+        compCostiChartInstance.destroy();
+    }
+
+    const labels = COSTI_COMP_MONTHS.map((_, idx) => getCompCostiShortMonth(idx));
+
+    compCostiChartInstance = new Chart(ctx, {
+        type: chartType,
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: `${activeLabel} ${year1}`,
+                    data: dataY1,
+                    backgroundColor: 'rgba(59, 130, 246, 0.8)',
+                    borderColor: 'rgba(59, 130, 246, 1)',
+                    borderWidth: chartType === 'line' ? 2 : 1,
+                    borderRadius: 4,
+                    tension: 0.25
+                },
+                {
+                    label: `${activeLabel} ${year2}`,
+                    data: dataY2,
+                    backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                    borderColor: 'rgba(239, 68, 68, 1)',
+                    borderWidth: chartType === 'line' ? 2 : 1,
+                    borderRadius: 4,
+                    tension: 0.25
+                }
+            ]
+        },
+        options: {
+            layout: { padding: { left: 10, right: 10, top: 20 } },
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'top', align: 'end' },
+                datalabels: { display: false },
+                tooltip: {
+                    callbacks: { label: c => c.raw !== null ? `${c.dataset.label}: ${formatCurrency(c.raw)}` : '' }
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    grid: { color: 'rgba(0,0,0,0.05)' },
+                    ticks: {
+                        callback: function(value) {
+                            if (value >= 1000000) return 'R$ ' + (value / 1000000).toFixed(1) + 'M';
+                            if (value >= 1000) return 'R$ ' + (value / 1000).toFixed(0) + 'k';
+                            return 'R$ ' + value;
+                        }
+                    }
+                },
+                x: { grid: { display: false } }
+            }
+        }
+    });
+}
+
+function renderCostiComparatorAnalyticalTable(validRows, year1, year2, lastValidMonthIndex, isYtd) {
+    const tbody = document.getElementById('comp-costi-analytical-body');
+    if (!tbody) return;
+
+    const thY1 = document.getElementById('comp-costi-ana-th-y1');
+    const thY2 = document.getElementById('comp-costi-ana-th-y2');
+    const ytdTag = isYtd ? ' (YTD)' : '';
+    if (thY1) thY1.textContent = `${year1}${ytdTag}`;
+    if (thY2) thY2.textContent = `${year2}${ytdTag}`;
+
+    const periodBadge = document.getElementById('comp-costi-analytical-period');
+    if (periodBadge) {
+        if (isYtd) {
+            periodBadge.textContent = `YTD (${getCompCostiShortMonth(0)} - ${getCompCostiShortMonth(lastValidMonthIndex)})`;
+        } else {
+            periodBadge.textContent = compCostiTr('comparator.fullYear', 'Anno Completo');
+        }
+    }
+
+    // Raggruppa per MacroType -> Categoria -> Tipologia
+    const groups = {
+        ord: { cats: {}, y1: 0, y2: 0 },
+        imm: { cats: {}, y1: 0, y2: 0 }
+    };
+
+    validRows.forEach(r => {
+        const y = parseInt(r.Anno, 10);
+        if (y !== year1 && y !== year2) return;
+        const mKey = r.MacroType === 'Immobilizzato' ? 'imm' : 'ord';
+        const cat = r.Categoria || 'Altro';
+        const tip = r.Tipologia || 'Altro';
+
+        let sumYtd = 0;
+        for (let i = 0; i <= lastValidMonthIndex; i++) {
+            sumYtd += parseFloat(r[COSTI_COMP_MONTHS[i]]) || 0;
+        }
+
+        if (!groups[mKey].cats[cat]) {
+            groups[mKey].cats[cat] = { y1: 0, y2: 0, items: {} };
+        }
+        if (!groups[mKey].cats[cat].items[tip]) {
+            groups[mKey].cats[cat].items[tip] = { y1: 0, y2: 0 };
+        }
+
+        if (y === year1) {
+            groups[mKey].y1 += sumYtd;
+            groups[mKey].cats[cat].y1 += sumYtd;
+            groups[mKey].cats[cat].items[tip].y1 += sumYtd;
+        }
+        if (y === year2) {
+            groups[mKey].y2 += sumYtd;
+            groups[mKey].cats[cat].y2 += sumYtd;
+            groups[mKey].cats[cat].items[tip].y2 += sumYtd;
+        }
+    });
+
+    tbody.innerHTML = '';
+    compCostiAllCatKeys = [];
+
+    const filterTooltip = compCostiTr('compCosti.filterByCat', 'Filtra mese per mese questa categoria');
+
+    function appendSection(mKey, subtotalLabel, subtotalScope, accentColor) {
+        const section = groups[mKey];
+        const catNames = Object.keys(section.cats).sort();
+
+        catNames.forEach(cat => {
+            const catKey = `${mKey}::${cat}`;
+            compCostiAllCatKeys.push(catKey);
+            const safeId = makeCostiSafeId(catKey);
+            const isExpanded = compCostiExpandedCats.has(catKey);
+            const catData = section.cats[cat];
+            const diffObj = formatCostDiffCurrency(catData.y1, catData.y2);
+            const varObj = calcCostVariation(catData.y1, catData.y2);
+
+            const tr = document.createElement('tr');
+            tr.className = 'comp-costi-cat-row' + (compCostiCategory === cat ? ' active-cat' : '');
+            tr.addEventListener('click', () => window.toggleCostiComparatorCat(catKey));
+
+            const tdName = document.createElement('td');
+            tdName.style.textAlign = 'left';
+
+            const caret = document.createElement('i');
+            caret.id = `comp-costi-caret-${safeId}`;
+            caret.className = 'ph ph-caret-right comp-costi-caret' + (isExpanded ? ' expanded' : '');
+            tdName.appendChild(caret);
+
+            const dot = document.createElement('span');
+            dot.className = 'comp-area-dot';
+            dot.style.backgroundColor = accentColor;
+            tdName.appendChild(dot);
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = cat;
+            tdName.appendChild(nameSpan);
+
+            const filterBtn = document.createElement('button');
+            filterBtn.type = 'button';
+            filterBtn.className = 'comp-costi-filter-chip';
+            filterBtn.title = filterTooltip;
+            filterBtn.innerHTML = '<i class="ph ph-funnel"></i>';
+            filterBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (compCostiScope !== subtotalScope && compCostiScope !== 'all') {
+                    compCostiScope = subtotalScope;
+                }
+                compCostiCategory = cat;
+                window.updateCostiComparator();
+            });
+            tdName.appendChild(filterBtn);
+
+            tr.appendChild(tdName);
+            tr.insertAdjacentHTML('beforeend', `
+                <td style="text-align: right; white-space: nowrap;">${formatCurrency(catData.y1)}</td>
+                <td style="text-align: right; white-space: nowrap;">${formatCurrency(catData.y2)}</td>
+                <td style="text-align: right; white-space: nowrap; color:${diffObj.color};">${diffObj.text}</td>
+                <td style="text-align: right; white-space: nowrap; color:${varObj.color};">${varObj.text}</td>
+            `);
+            tbody.appendChild(tr);
+
+            // Voci (Tipologie) figlie
+            Object.keys(catData.items).sort().forEach(tip => {
+                const itemData = catData.items[tip];
+                const iDiff = formatCostDiffCurrency(itemData.y1, itemData.y2);
+                const iVar = calcCostVariation(itemData.y1, itemData.y2);
+
+                const itemTr = document.createElement('tr');
+                itemTr.className = `comp-costi-item-row comp-costi-child-of-${safeId}`;
+                itemTr.style.display = isExpanded ? '' : 'none';
+
+                const tdTip = document.createElement('td');
+                tdTip.style.textAlign = 'left';
+                tdTip.textContent = tip;
+                itemTr.appendChild(tdTip);
+
+                itemTr.insertAdjacentHTML('beforeend', `
+                    <td style="text-align: right; white-space: nowrap;">${formatCurrency(itemData.y1)}</td>
+                    <td style="text-align: right; white-space: nowrap;">${formatCurrency(itemData.y2)}</td>
+                    <td style="text-align: right; white-space: nowrap; color:${iDiff.color}; font-weight:600;">${iDiff.text}</td>
+                    <td style="text-align: right; white-space: nowrap; color:${iVar.color}; font-weight:600;">${iVar.text}</td>
+                `);
+                tbody.appendChild(itemTr);
+            });
+        });
+
+        const subDiff = formatCostDiffCurrency(section.y1, section.y2);
+        const subVar = calcCostVariation(section.y1, section.y2);
+        const subTr = document.createElement('tr');
+        subTr.className = 'comp-costi-subtotal-row';
+        subTr.addEventListener('click', () => window.setCostiComparatorScope(subtotalScope));
+        subTr.innerHTML = `
+            <td style="text-align: left;"><span class="comp-area-dot" style="background-color: ${accentColor};"></span>${subtotalLabel}</td>
+            <td style="text-align: right; white-space: nowrap;">${formatCurrency(section.y1)}</td>
+            <td style="text-align: right; white-space: nowrap;">${formatCurrency(section.y2)}</td>
+            <td style="text-align: right; white-space: nowrap; color:${subDiff.color};">${subDiff.text}</td>
+            <td style="text-align: right; white-space: nowrap; color:${subVar.color};">${subVar.text}</td>
+        `;
+        tbody.appendChild(subTr);
+    }
+
+    if (compCostiScope === 'all' || compCostiScope === 'ord') {
+        appendSection('ord', compCostiTr('compCosti.subtotalOrd', 'Totale Spese Ordinarie'), 'ord', '#dc2626');
+    }
+    if (compCostiScope === 'all' || compCostiScope === 'imm') {
+        appendSection('imm', compCostiTr('compCosti.subtotalImm', 'Totale Immobilizzazioni'), 'imm', '#3b82f6');
+    }
+
+    if (compCostiScope === 'all') {
+        const gY1 = groups.ord.y1 + groups.imm.y1;
+        const gY2 = groups.ord.y2 + groups.imm.y2;
+        const gDiff = formatCostDiffCurrency(gY1, gY2);
+        const gVar = calcCostVariation(gY1, gY2);
+        const grandTr = document.createElement('tr');
+        grandTr.className = 'comp-costi-grand-row';
+        grandTr.addEventListener('click', () => window.setCostiComparatorScope('all'));
+        grandTr.innerHTML = `
+            <td style="text-align: left;"><span class="comp-area-dot" style="background-color: #1e293b;"></span>${compCostiTr('compCosti.grandTotal', 'TOTALE GENERALE COSTI')}</td>
+            <td style="text-align: right; white-space: nowrap;">${formatCurrency(gY1)}</td>
+            <td style="text-align: right; white-space: nowrap;">${formatCurrency(gY2)}</td>
+            <td style="text-align: right; white-space: nowrap; color:${gDiff.color};">${gDiff.text}</td>
+            <td style="text-align: right; white-space: nowrap; color:${gVar.color};">${gVar.text}</td>
+        `;
+        tbody.appendChild(grandTr);
+    }
+
+    updateCostiExpandButtonUI();
+}
 
 // ==========================================
 // LOGICA COMPARATORE RICAVI / COSTI
